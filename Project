@@ -1,0 +1,314 @@
+-- Brainrot Spawner UI: draggable, resizable (right/bottom/corner), toggle with RightShift,
+-- and RED error toast (3s total fade in/out). Studio-safe (educational).
+ 
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+ 
+local player = Players.LocalPlayer
+ 
+-- Helper: safe viewport size
+local function getViewport()
+	local cam = workspace.CurrentCamera
+	if cam then return cam.ViewportSize end
+	return Vector2.new(1920, 1080) -- fallback
+end
+ 
+-- Create GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "BrainrotSpawnerUI"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+ 
+-- Main card (use pixel offsets so resizing feels natural)
+local CARD_W, CARD_H = 560, 360
+local MIN_W, MIN_H = 360, 220
+ 
+local card = Instance.new("Frame")
+card.Name = "Card"
+card.Size = UDim2.fromOffset(CARD_W, CARD_H)
+card.Position = UDim2.fromOffset( (getViewport().X - CARD_W)/2, (getViewport().Y - CARD_H)/3 )
+card.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+card.BorderSizePixel = 0
+card.Active = true
+card.Parent = gui
+Instance.new("UICorner", card).CornerRadius = UDim.new(0, 14)
+local stroke = Instance.new("UIStroke", card)
+stroke.Thickness = 2
+stroke.Color = Color3.fromRGB(25, 22, 26)
+ 
+-- Invisible drag bar at the top
+local dragBar = Instance.new("Frame")
+dragBar.Name = "DragBar"
+dragBar.BackgroundTransparency = 1
+dragBar.Size = UDim2.fromOffset(CARD_W, 68)
+dragBar.Position = UDim2.fromOffset(0, 0)
+dragBar.Active = true
+dragBar.Parent = card
+ 
+-- Title
+local title = Instance.new("TextLabel")
+title.Name = "Title"
+title.BackgroundTransparency = 1
+title.Size = UDim2.fromOffset(CARD_W, 90)
+title.Position = UDim2.fromOffset(0, 8)
+title.Text = "Brainrot\nSpawner"
+title.TextWrapped = true
+title.Font = Enum.Font.GothamBold
+title.TextSize = 42
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Parent = card
+ 
+-- Editable white TextBox
+local input = Instance.new("TextBox")
+input.Name = "WhiteBox"
+input.Size = UDim2.fromOffset(CARD_W - 40, 60)
+input.Position = UDim2.fromOffset(20, 130)
+input.BackgroundColor3 = Color3.fromRGB(245, 245, 245)
+input.Text = "La Grande Combinasion"
+input.PlaceholderText = "Type here…"
+input.TextColor3 = Color3.fromRGB(20, 20, 20)
+input.Font = Enum.Font.GothamBlack
+input.TextSize = 26
+input.TextWrapped = true
+input.ClearTextOnFocus = false
+input.Parent = card
+Instance.new("UICorner", input).CornerRadius = UDim.new(0, 10)
+ 
+-- Blue button
+local spawnBtn = Instance.new("TextButton")
+spawnBtn.Name = "SpawnButton"
+spawnBtn.Size = UDim2.fromOffset(CARD_W - 40, 60)
+spawnBtn.Position = UDim2.fromOffset(20, 200)
+spawnBtn.BackgroundColor3 = Color3.fromRGB(0, 162, 255)
+spawnBtn.Text = "Spawn Brainrot"
+spawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+spawnBtn.Font = Enum.Font.GothamBlack
+spawnBtn.TextSize = 28
+spawnBtn.AutoButtonColor = true
+spawnBtn.Parent = card
+Instance.new("UICorner", spawnBtn).CornerRadius = UDim.new(0, 10)
+ 
+-- Footer
+local footer = Instance.new("TextLabel")
+footer.Name = "Footer"
+footer.BackgroundTransparency = 1
+footer.Size = UDim2.fromOffset(CARD_W, 28)
+footer.Position = UDim2.fromOffset(0, CARD_H - 34)
+footer.Text = "Made By Twentys2 Scripts"
+footer.Font = Enum.Font.Gotham
+footer.TextSize = 20
+footer.TextColor3 = Color3.fromRGB(200, 200, 200)
+footer.TextTransparency = 0.1
+footer.TextWrapped = true
+footer.Parent = card
+ 
+-- RED Error Message (centered over card)
+local errorMsg = Instance.new("TextLabel")
+errorMsg.Name = "ErrorToast"
+errorMsg.AnchorPoint = Vector2.new(0.5, 0.5)
+errorMsg.Position = UDim2.fromScale(0.5, 0.5)
+errorMsg.Size = UDim2.fromOffset(CARD_W - 60, 50)
+errorMsg.BackgroundTransparency = 1
+errorMsg.Text = "THIS SCRIPT IS NOT COMPATIBLE WITH YOUR PC"
+errorMsg.Font = Enum.Font.GothamBold
+errorMsg.TextSize = 22
+errorMsg.TextColor3 = Color3.fromRGB(255, 60, 60) -- red
+errorMsg.TextTransparency = 1 -- start hidden
+errorMsg.TextWrapped = true
+errorMsg.ZIndex = 10
+errorMsg.Parent = card
+ 
+-- ===== Dragging (custom, reliable) =====
+do
+	local dragging = false
+	local dragInput, dragStart, startPos
+ 
+	local function update(inputObj)
+		local delta = inputObj.Position - dragStart
+		local vp = getViewport()
+		local newX = math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, vp.X - card.AbsoluteSize.X))
+		local newY = math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, vp.Y - card.AbsoluteSize.Y))
+		card.Position = UDim2.fromOffset(newX, newY)
+	end
+ 
+	dragBar.InputBegan:Connect(function(inputObj)
+		if inputObj.UserInputType == Enum.UserInputType.MouseButton1 or inputObj.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = inputObj.Position
+			startPos = card.Position
+			inputObj.Changed:Connect(function()
+				if inputObj.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+ 
+	dragBar.InputChanged:Connect(function(inputObj)
+		if inputObj.UserInputType == Enum.UserInputType.MouseMovement or inputObj.UserInputType == Enum.UserInputType.Touch then
+			dragInput = inputObj
+		end
+	end)
+ 
+	UIS.InputChanged:Connect(function(inputObj)
+		if inputObj == dragInput and dragging then
+			update(inputObj)
+		end
+	end)
+end
+ 
+-- ===== Resizing (right, bottom, bottom-right corner) =====
+local RESIZE_THICK = 8
+local handleRight = Instance.new("Frame")
+handleRight.Name = "HandleRight"
+handleRight.Size = UDim2.fromOffset(RESIZE_THICK, card.AbsoluteSize.Y)
+handleRight.Position = UDim2.fromOffset(card.AbsoluteSize.X - RESIZE_THICK, 0)
+handleRight.BackgroundTransparency = 1
+handleRight.BorderSizePixel = 0
+handleRight.Active = true
+handleRight.Parent = card
+ 
+local handleBottom = Instance.new("Frame")
+handleBottom.Name = "HandleBottom"
+handleBottom.Size = UDim2.fromOffset(card.AbsoluteSize.X, RESIZE_THICK)
+handleBottom.Position = UDim2.fromOffset(0, card.AbsoluteSize.Y - RESIZE_THICK)
+handleBottom.BackgroundTransparency = 1
+handleBottom.BorderSizePixel = 0
+handleBottom.Active = true
+handleBottom.Parent = card
+ 
+local handleCorner = Instance.new("Frame")
+handleCorner.Name = "HandleCorner"
+handleCorner.Size = UDim2.fromOffset(16, 16)
+handleCorner.Position = UDim2.fromOffset(card.AbsoluteSize.X - 16, card.AbsoluteSize.Y - 16)
+handleCorner.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+handleCorner.BackgroundTransparency = 0.3
+handleCorner.BorderSizePixel = 0
+handleCorner.Active = true
+handleCorner.Parent = card
+Instance.new("UICorner", handleCorner).CornerRadius = UDim.new(0, 6)
+ 
+local function alignHandles()
+	handleRight.Size = UDim2.fromOffset(RESIZE_THICK, card.AbsoluteSize.Y)
+	handleRight.Position = UDim2.fromOffset(card.AbsoluteSize.X - RESIZE_THICK, 0)
+	handleBottom.Size = UDim2.fromOffset(card.AbsoluteSize.X, RESIZE_THICK)
+	handleBottom.Position = UDim2.fromOffset(0, card.AbsoluteSize.Y - RESIZE_THICK)
+	handleCorner.Position = UDim2.fromOffset(card.AbsoluteSize.X - 16, card.AbsoluteSize.Y - 16)
+	footer.Position = UDim2.fromOffset(0, card.AbsoluteSize.Y - 34)
+end
+ 
+local function clampSize(w, h)
+	local vp = getViewport()
+	local maxW = math.max(MIN_W, vp.X - 40)
+	local maxH = math.max(MIN_H, vp.Y - 40)
+	return math.clamp(w, MIN_W, maxW), math.clamp(h, MIN_H, maxH)
+end
+ 
+local function startResize(whichHandle, inputObj)
+	local startMouse = inputObj.Position
+	local startSize = Vector2.new(card.AbsoluteSize.X, card.AbsoluteSize.Y)
+ 
+	local moveConn, endConn
+	moveConn = UIS.InputChanged:Connect(function(io)
+		if io.UserInputType == Enum.UserInputType.MouseMovement or io.UserInputType == Enum.UserInputType.Touch then
+			local delta = io.Position - startMouse
+			local newW, newH = startSize.X, startSize.Y
+			if whichHandle == "right" then
+				newW = startSize.X + delta.X
+			elseif whichHandle == "bottom" then
+				newH = startSize.Y + delta.Y
+			elseif whichHandle == "corner" then
+				newW = startSize.X + delta.X
+				newH = startSize.Y + delta.Y
+			end
+			newW, newH = clampSize(newW, newH)
+			card.Size = UDim2.fromOffset(newW, newH)
+			alignHandles()
+		end
+	end)
+ 
+	endConn = inputObj.Changed:Connect(function()
+		if inputObj.UserInputState == Enum.UserInputState.End then
+			if moveConn then moveConn:Disconnect() end
+			if endConn then endConn:Disconnect() end
+		end
+	end)
+end
+ 
+local function bindHandle(frame, which)
+	frame.InputBegan:Connect(function(inputObj)
+		if inputObj.UserInputType == Enum.UserInputType.MouseButton1 or inputObj.UserInputType == Enum.UserInputType.Touch then
+			startResize(which, inputObj)
+		end
+	end)
+end
+ 
+bindHandle(handleRight, "right")
+bindHandle(handleBottom, "bottom")
+bindHandle(handleCorner, "corner")
+ 
+-- ===== RED error toast (3s: 0.5 in, 2.0 hold, 0.5 out) =====
+local fadeInTween, fadeOutTween
+local function showError()
+	-- cancel any previous tweens
+	if fadeInTween then fadeInTween:Cancel() end
+	if fadeOutTween then fadeOutTween:Cancel() end
+ 
+	errorMsg.Visible = true
+	errorMsg.TextTransparency = 1
+ 
+	fadeInTween = TweenService:Create(
+		errorMsg,
+		TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ TextTransparency = 0 }
+	)
+	fadeInTween:Play()
+	fadeInTween.Completed:Wait()
+ 
+	task.wait(2.0) -- hold
+ 
+	fadeOutTween = TweenService:Create(
+		errorMsg,
+		TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ TextTransparency = 1 }
+	)
+	fadeOutTween:Play()
+	fadeOutTween.Completed:Wait()
+ 
+	errorMsg.Visible = false
+end
+ 
+-- Button behavior: clear text + show RED error
+spawnBtn.MouseButton1Click:Connect(function()
+	input.Text = ""
+	input:ReleaseFocus()
+	showError()
+end)
+ 
+-- ===== Toggle with RightShift (ignore when typing) =====
+UIS.InputBegan:Connect(function(io, processed)
+	if processed then return end
+	if UIS:GetFocusedTextBox() then return end
+	if io.KeyCode == Enum.KeyCode.RightShift then
+		card.Visible = not card.Visible
+	end
+end)
+ 
+-- keep within screen if window size changes (resolution change)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			local vp = getViewport()
+			local newX = math.clamp(card.Position.X.Offset, 0, math.max(0, vp.X - card.AbsoluteSize.X))
+			local newY = math.clamp(card.Position.Y.Offset, 0, math.max(0, vp.Y - card.AbsoluteSize.Y))
+			card.Position = UDim2.fromOffset(newX, newY)
+			alignHandles()
+		end)
+	end
+end)
+ 
+-- initial alignment
+alignHandles()
